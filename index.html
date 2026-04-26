@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>巨石陣 Stonehenge — 互動探索</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { overflow:hidden; }
+canvas { display:block; position:fixed; top:0; left:0; }
+#sky {
+  position:fixed; top:0; left:0; width:100%; height:100%; z-index:-1;
+  transition:background 1.5s;
+  background:linear-gradient(to bottom,#1a3366 0%,#2a5599 30%,#cc7733 68%,#ff6611 85%,#ffaa44 100%);
+}
+#ui { position:fixed; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:10; }
+
+#title-bar {
+  position:absolute; top:16px; left:20px;
+  color:#f8e8b8; font-family:'Georgia',serif; font-size:26px; font-weight:bold;
+  text-shadow:0 0 16px rgba(255,170,40,.9),2px 2px 5px rgba(0,0,0,.95);
+}
+#subtitle { position:absolute; top:50px; left:20px; color:#c09858; font-family:'Georgia',serif; font-size:13px; letter-spacing:1px; }
+
+/* 季節按鈕 */
+#season-bar { position:absolute; top:90px; left:18px; display:flex; flex-direction:column; gap:5px; pointer-events:auto; }
+.sbtn {
+  padding:5px 10px; border-radius:6px; font-size:12px; cursor:pointer; border:1px solid rgba(255,255,255,.18);
+  background:rgba(0,0,0,.68); color:#888; user-select:none;
+}
+.sbtn.on { color:#ffd060; border-color:rgba(255,200,50,.5); background:rgba(0,0,0,.85); }
+
+/* 提示通知 */
+#notif {
+  position:absolute; top:88px; left:50%; transform:translateX(-50%);
+  background:rgba(0,0,0,.84); border:1px solid rgba(255,220,50,.6);
+  color:#ffd060; padding:10px 26px; border-radius:8px; font-size:14px;
+  opacity:0; transition:opacity .5s; pointer-events:none; white-space:nowrap;
+  box-shadow:0 0 20px rgba(255,160,0,.45); font-family:'Georgia',serif;
+}
+
+/* 分數 */
+#score-panel {
+  position:absolute; top:16px; right:18px;
+  background:rgba(0,0,0,.72); border:1px solid rgba(200,150,50,.45);
+  padding:10px 16px; border-radius:8px; color:#f0dea0; text-align:center;
+}
+.lbl { font-size:11px; color:#a07840; margin-bottom:3px; }
+#score-num { font-size:20px; font-weight:bold; }
+#rune-row { font-size:17px; letter-spacing:5px; margin-top:4px; }
+.rune-lit { color:#ffd050; text-shadow:0 0 8px #ff9900; }
+
+/* 底部區域 */
+#bottom-wrap { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:6px; }
+#badges { display:flex; gap:7px; }
+.badge { padding:4px 11px; border-radius:6px; font-size:11px; background:rgba(0,0,0,.68); border:1px solid rgba(255,255,255,.18); color:#888; pointer-events:auto; cursor:pointer; user-select:none; }
+.badge.on { color:#ffd060; border-color:rgba(255,200,50,.5); background:rgba(0,0,0,.85); }
+#time-wrap { background:rgba(0,0,0,.70); border:1px solid rgba(255,255,255,.16); padding:8px 20px; border-radius:8px; color:#ccc; text-align:center; pointer-events:auto; }
+.tlbl { font-size:12px; margin-bottom:3px; }
+#time-input { width:220px; cursor:pointer; accent-color:#ffd060; }
+#ctrl-bar { background:rgba(0,0,0,.70); border:1px solid rgba(255,255,255,.14); padding:6px 16px; border-radius:8px; color:#999; font-size:12px; white-space:nowrap; }
+
+/* 資訊面板 */
+#info-panel {
+  position:absolute; top:50%; right:18px; transform:translateY(-50%);
+  background:rgba(6,3,0,.93); border:1px solid rgba(200,150,50,.55);
+  padding:22px; border-radius:10px; max-width:272px; color:#f0dea0;
+  display:none; box-shadow:0 0 28px rgba(180,90,0,.4); font-family:'Georgia',serif;
+}
+#info-panel h3 { color:#ffd060; font-size:17px; margin-bottom:8px; }
+#info-rune { font-size:54px; text-align:center; margin:8px 0; text-shadow:0 0 16px rgba(255,180,0,.75); }
+#info-text { font-size:13px; line-height:1.72; color:#ddc890; }
+#info-close { display:block; margin-top:14px; padding:6px 0; border-radius:5px; background:rgba(200,150,50,.22); border:1px solid rgba(200,150,50,.5); color:#ffd060; cursor:pointer; text-align:center; pointer-events:auto; font-size:13px; }
+#info-close:hover { background:rgba(200,150,50,.42); }
+
+/* 步行模式 */
+#fp-layer { position:absolute; top:0; left:0; width:100%; height:100%; display:none; pointer-events:none; }
+#crosshair { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:22px; height:22px; }
+#crosshair::before,#crosshair::after { content:''; position:absolute; background:rgba(255,255,255,.75); }
+#crosshair::before { width:2px; height:100%; left:50%; transform:translateX(-50%); }
+#crosshair::after  { width:100%; height:2px; top:50%; transform:translateY(-50%); }
+#fp-tip { position:absolute; bottom:28px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,.72); padding:7px 18px; border-radius:8px; color:#bbb; font-size:12px; white-space:nowrap; }
+
+#flash { position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(255,200,50,.22); opacity:0; pointer-events:none; transition:opacity .6s; }
+#win-msg { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:rgba(4,2,0,.95); border:2px solid #ffd060; padding:30px 40px; border-radius:14px; color:#ffd060; text-align:center; display:none; pointer-events:auto; box-shadow:0 0 44px rgba(255,170,0,.5); font-family:'Georgia',serif; }
+#win-msg h2 { font-size:22px; margin-bottom:10px; }
+#win-msg p { font-size:13px; color:#ddc890; line-height:1.75; }
+#win-msg button { margin-top:16px; padding:8px 22px; background:rgba(200,150,50,.28); border:1px solid #ffd060; color:#ffd060; cursor:pointer; border-radius:6px; font-size:14px; }
+</style>
+</head>
+<body>
+<div id="sky"></div>
+<div id="ui">
+  <div id="title-bar">🗿 巨石陣</div>
+  <div id="subtitle">Stonehenge · 互動探索遊戲</div>
+
+  <div id="season-bar">
+    <div class="sbtn" data-s="spring" onclick="setSeason('spring')">🌸 春</div>
+    <div class="sbtn on"  data-s="summer" onclick="setSeason('summer')">☀️ 夏</div>
+    <div class="sbtn" data-s="autumn" onclick="setSeason('autumn')">🍂 秋</div>
+    <div class="sbtn" data-s="winter" onclick="setSeason('winter')">❄️ 冬</div>
+  </div>
+
+  <div id="notif"></div>
+
+  <div id="score-panel">
+    <div class="lbl">古文明秘密</div>
+    <div id="score-num">0 / 6</div>
+    <div id="rune-row">○○○○○○</div>
+  </div>
+
+  <div id="bottom-wrap">
+    <div id="badges">
+      <div class="badge on"  id="b-orbit" onclick="setBadge('orbit')">🔭 環繞視角</div>
+      <div class="badge"     id="b-fp"    onclick="setBadge('fp')">🚶 步行 F</div>
+      <div class="badge"     id="b-auto"  onclick="toggleAuto()">⏩ 自動時間 T</div>
+    </div>
+    <div id="time-wrap">
+      <div class="tlbl">時間：<span id="time-label">日落</span></div>
+      <input type="range" id="time-input" min="0" max="100" value="72">
+    </div>
+    <div id="ctrl-bar">
+      ← → 旋轉　↑ ↓ 仰角　＋ － 縮放　|　拖曳旋轉　滾輪縮放　|　點擊石頭探索秘密　R 重置
+    </div>
+  </div>
+
+  <div id="info-panel">
+    <h3 id="info-title"></h3>
+    <div id="info-rune"></div>
+    <p id="info-text"></p>
+    <span id="info-close" onclick="closeInfo()">關閉 ✕</span>
+  </div>
+
+  <div id="fp-layer">
+    <div id="crosshair"></div>
+    <div id="fp-tip">WASD / 方向鍵 移動　滑鼠 轉向　F 或 ESC 返回環繞視角</div>
+  </div>
+
+  <div id="flash"></div>
+  <div id="win-msg">
+    <h2>🌟 所有秘密已解開！</h2>
+    <p>你已探索巨石陣全部六大秘密，<br>成為真正的古文明探索者！<br><br>
+       巨石陣建於距今約 5000 年前，<br>每逢夏至日出，太陽從踵石頂端升起，<br>
+       光線精確照射在中央祭壇石上——<br>這份古人的智慧令後人歎為觀止。</p>
+    <button onclick="document.getElementById('win-msg').style.display='none'">繼續探索</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// =============================================
+// 場景 / 攝影機 / 渲染器
+// =============================================
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+renderer.setClearColor(0x000000, 0);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene  = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth/window.innerHeight, 0.05, 800);
+
+let camTheta=.18, camPhi=.45, camDist=46;
+function setOrbitCam() {
+  const sp=Math.sin(camPhi);
+  camera.position.set(camDist*sp*Math.sin(camTheta), camDist*Math.cos(camPhi), camDist*sp*Math.cos(camTheta));
+  camera.lookAt(0,2,0);
+}
+setOrbitCam();
+
+let fpMode=false, fpYaw=Math.PI, fpPitch=0;
+const fpPos=new THREE.Vector3(0,1.8,22);
+
+// =============================================
+// 光源
+// =============================================
+const ambLight = new THREE.AmbientLight(0x907060, .6); scene.add(ambLight);
+const sunLight = new THREE.DirectionalLight(0xffcc88, 1.6); sunLight.castShadow=true;
+sunLight.shadow.mapSize.set(2048,2048);
+Object.assign(sunLight.shadow.camera,{near:.5,far:220,left:-65,right:65,top:65,bottom:-65});
+scene.add(sunLight);
+
+// =============================================
+// 色彩輔助函式（全域，避免逐幀重建）
+// =============================================
+function _lerp(a,b,t){ return a.map((v,i)=>Math.round(v+(b[i]-v)*t)); }
+function _lerpH(h1,h2,t){ return new THREE.Color(h1).lerp(new THREE.Color(h2),t).getHex(); }
+function _rgb(a){ return `rgb(${a[0]},${a[1]},${a[2]})`; }
+
+// =============================================
+// 程序石材紋理
+// =============================================
+function makeStoneTexture(r0,g0,b0,moss) {
+  const sz=512, cv=document.createElement('canvas');
+  cv.width=cv.height=sz; const cx=cv.getContext('2d');
+  cx.fillStyle=`rgb(${r0},${g0},${b0})`; cx.fillRect(0,0,sz,sz);
+  const id=cx.getImageData(0,0,sz,sz), d=id.data;
+  for (let i=0;i<d.length;i+=4) {
+    const n=(Math.random()-.5)*62;
+    d[i]=Math.max(0,Math.min(255,d[i]+n)); d[i+1]=Math.max(0,Math.min(255,d[i+1]+n*.88)); d[i+2]=Math.max(0,Math.min(255,d[i+2]+n*.78));
+  }
+  cx.putImageData(id,0,0);
+  for (let i=0;i<55;i++) {
+    const mx=Math.random()*sz,my=Math.random()*sz,mr=4+Math.random()*22;
+    const s=Math.floor(75+Math.random()*50);
+    const gd=cx.createRadialGradient(mx,my,0,mx,my,mr);
+    gd.addColorStop(0,`rgba(${s-18},${s+20},${s-25},${moss*(.3+Math.random()*.5)})`);
+    gd.addColorStop(1,'rgba(0,0,0,0)');
+    cx.fillStyle=gd; cx.beginPath(); cx.arc(mx,my,mr,0,Math.PI*2); cx.fill();
+  }
+  for (let i=0;i<22;i++) {
+    const sx=Math.random()*sz,sy=Math.random()*sz*.3;
+    cx.strokeStyle=`rgba(50,42,33,${.1+Math.random()*.22})`; cx.lineWidth=.5+Math.random()*1.5;
+    cx.beginPath(); cx.moveTo(sx,sy);
+    cx.bezierCurveTo(sx+(Math.random()-.5)*28,sy+sz*.22,sx+(Math.random()-.5)*28,sy+sz*.52,sx+(Math.random()-.5)*38,sy+sz*.9);
+    cx.stroke();
+  }
+  for (let i=0;i<10;i++) {
+    const y=Math.random()*sz;
+    cx.strokeStyle=`rgba(55,48,38,${.07+Math.random()*.12})`; cx.lineWidth=.6+Math.random()*1.8;
+    cx.beginPath(); cx.moveTo(0,y); cx.lineTo(sz,y+(Math.random()-.5)*6); cx.stroke();
+  }
+  const t=new THREE.CanvasTexture(cv); t.wrapS=t.wrapT=THREE.RepeatWrapping; return t;
+}
+const sarsenTex    = makeStoneTexture(178,164,138,.43);
+const bluestoneTex = makeStoneTexture(108,120,136,.22);
+
+const grassTex = (()=>{
+  const cv=document.createElement('canvas'); cv.width=cv.height=256;
+  const cx=cv.getContext('2d'); cx.fillStyle='#3e6128'; cx.fillRect(0,0,256,256);
+  const id=cx.getImageData(0,0,256,256); const d=id.data;
+  for (let i=0;i<d.length;i+=4){ const n=(Math.random()-.5)*30; d[i]=Math.max(0,Math.min(255,d[i]+n*.4)); d[i+1]=Math.max(0,Math.min(255,d[i+1]+n)); d[i+2]=Math.max(0,Math.min(255,d[i+2]+n*.3)); }
+  cx.putImageData(id,0,0); const t=new THREE.CanvasTexture(cv); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(40,40); return t;
+})();
+
+// =============================================
+// 材質
+// =============================================
+const sarsenMat   = new THREE.MeshLambertMaterial({ map:sarsenTex,    color:0xd8cab0 });
+const bluestonMat = new THREE.MeshLambertMaterial({ map:bluestoneTex, color:0xb0bec8 });
+const grassMat    = new THREE.MeshLambertMaterial({ map:grassTex,     color:0xd8f0b8 });
+
+// 火炬火焰紋理
+const fireTex = (()=>{
+  const cv=document.createElement('canvas'); cv.width=cv.height=64;
+  const cx=cv.getContext('2d');
+  const gd=cx.createRadialGradient(32,32,0,32,32,32);
+  gd.addColorStop(0,'rgba(255,255,200,1)'); gd.addColorStop(.3,'rgba(255,170,0,.8)');
+  gd.addColorStop(.7,'rgba(255,60,0,.35)'); gd.addColorStop(1,'rgba(200,30,0,0)');
+  cx.fillStyle=gd; cx.fillRect(0,0,64,64); return new THREE.CanvasTexture(cv);
+})();
+const fireMat = new THREE.PointsMaterial({ map:fireTex,size:.22,transparent:true,opacity:.9,depthWrite:false,blending:THREE.AdditiveBlending });
+
+// 極光紋理
+const auroraTex = (()=>{
+  const cv=document.createElement('canvas'); cv.width=1024; cv.height=256;
+  const cx=cv.getContext('2d');
+  for (let i=0;i<180;i++) {
+    const x=Math.random()*1024, w=1+Math.random()*4;
+    const h=90+Math.random()*150, y=256-h*(.5+Math.random()*.5);
+    const alpha=.06+Math.random()*.22;
+    const green=Math.random()>.35;
+    const c1=green?'rgba(0,255,115,':'rgba(130,40,255,';
+    const c2=green?'rgba(0,210,255,':'rgba(40,130,255,';
+    const gd=cx.createLinearGradient(0,y,0,y+h);
+    gd.addColorStop(0,`${c1}0)`); gd.addColorStop(.35,`${c1}${alpha})`);
+    gd.addColorStop(.75,`${c2}${alpha*.65})`); gd.addColorStop(1,`${c2}0)`);
+    cx.fillStyle=gd; cx.fillRect(x,y,w,h);
+  }
+  [70,110,150].forEach(y=>{ const gd=cx.createLinearGradient(0,y-22,0,y+22); gd.addColorStop(0,'rgba(0,255,100,0)'); gd.addColorStop(.5,'rgba(0,255,100,.05)'); gd.addColorStop(1,'rgba(0,255,100,0)'); cx.fillStyle=gd; cx.fillRect(0,0,1024,256); });
+  const t=new THREE.CanvasTexture(cv); t.wrapS=THREE.RepeatWrapping; t.repeat.x=2; return t;
+})();
+const auroraMat = new THREE.MeshBasicMaterial({ map:auroraTex,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.BackSide,fog:false });
+
+// 夏至光束
+const beamMat = new THREE.MeshBasicMaterial({ color:0xffee70,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide });
+
+// 雪粒子
+const snowMat = new THREE.PointsMaterial({ color:0xeef8ff,size:.18,transparent:true,opacity:0,depthWrite:false });
+
+// =============================================
+// 地面
+// =============================================
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(700,700), grassMat);
+ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(ground);
+scene.fog=new THREE.Fog(0xcc7733, 90, 280);
+
+// =============================================
+// 石頭幾何輔助
+// =============================================
+function roughGeo(w,h,d) {
+  const g=new THREE.BoxGeometry(w,h,d,2,4,2);
+  const p=g.attributes.position;
+  for (let i=0;i<p.count;i++) {
+    const ny=p.getY(i)/(h/2), taper=1-ny*.07, rf=.065;
+    p.setX(i,p.getX(i)*taper+(Math.random()-.5)*w*rf);
+    p.setZ(i,p.getZ(i)*taper+(Math.random()-.5)*d*rf);
+    p.setY(i,p.getY(i)+(Math.random()-.5)*h*.022);
+  }
+  p.needsUpdate=true; g.computeVertexNormals(); return g;
+}
+const clickables=[];
+function addStone(geo,mat,ud,px,py,pz,ry,rx,rz) {
+  const m=new THREE.Mesh(geo,mat); m.position.set(px,py,pz); m.rotation.set(rx||0,ry||0,rz||0);
+  m.castShadow=true; m.receiveShadow=true; m.userData=ud; scene.add(m); clickables.push(m); return m;
+}
+
+// =============================================
+// 巨石陣幾何
+// =============================================
+const OS=[0,0,1,1,0,1,1,2,0,1,1,0,0,2,0,1,0,0,0,0,0,0,1,1,1,2,0,1,1,1];
+const LS=new Set([2,5,9,22,23,27,28]);
+const OR=15.5,NO=30,UH=4.3;
+for (let i=0;i<NO;i++) {
+  const a=(i/NO)*Math.PI*2, x=Math.sin(a)*OR, z=Math.cos(a)*OR;
+  if (OS[i]===1) addStone(roughGeo(2.2,UH,1.15),sarsenMat,{type:'outer'},x,UH/2,z,a,0,(Math.random()-.5)*.03);
+  else if (OS[i]===2) { const pa=a+Math.PI/2; addStone(roughGeo(2.2,UH,1.15),sarsenMat,{type:'fallen'},x+Math.sin(pa)*.8,.55,z+Math.cos(pa)*.8,a,0,Math.PI/2); }
+  if (LS.has(i)) { const ni=(i+1)%NO; if(OS[i]===1&&OS[ni]===1) { const la=((i+.5)/NO)*Math.PI*2; addStone(roughGeo(2*Math.PI*OR/NO*1.07,.95,1.2),sarsenMat,{type:'lintel'},Math.sin(la)*OR,UH+.47,Math.cos(la)*OR,la); } }
+}
+for (let i=0;i<56;i++) { const a=(i/56)*Math.PI*2,h=.9+Math.random()*.7; addStone(roughGeo(.55,h,.48),bluestonMat,{type:'bluecircle'},Math.sin(a)*11.2,h/2,Math.cos(a)*11.2,a); }
+const TRI=[{a:Math.PI,r:8,h:7.3},{a:Math.PI*5/6,r:7.5,h:6.7},{a:Math.PI*7/6,r:7.5,h:6.7},{a:Math.PI*2/3,r:6.9,h:6.1},{a:Math.PI*4/3,r:6.9,h:6.1}];
+for (const td of TRI) { const cx_=Math.sin(td.a)*td.r,cz_=Math.cos(td.a)*td.r,p=td.a+Math.PI/2; for (const s of [-1,1]) addStone(roughGeo(1.4,td.h,.95),sarsenMat,{type:'trilithon'},cx_+Math.sin(p)*1.58*s,td.h/2,cz_+Math.cos(p)*1.58*s,td.a); addStone(roughGeo(3.65,.85,1.05),sarsenMat,{type:'trilintel'},cx_,td.h+.42,cz_,p); }
+for (let i=0;i<19;i++) { const a=Math.PI/6+(i/18)*(Math.PI*5/3),h=.85+Math.random()*.45; addStone(roughGeo(.52,h,.42),bluestonMat,{type:'bluehorse'},Math.sin(a)*4.9,h/2,Math.cos(a)*4.9,a); }
+addStone(roughGeo(1.6,.45,4.9), sarsenMat,{type:'altar'},   .2,.22,-.3);
+addStone(roughGeo(2.4,6.6,1.5), sarsenMat,{type:'slaughter'},-1.8,.7,12.5,.15,0,Math.PI/2);
+addStone(roughGeo(2.0,5.0,1.65),sarsenMat,{type:'heel'},    2.3,2.5,25.5,.12,0,-.08);
+
+// =============================================
+// 火炬
+// =============================================
+const TBASES=[[-3.2,1.85,18],[3.2,1.85,18],[-2.8,1.85,14],[2.8,1.85,14],[-9,1.85,2],[9,1.85,2]];
+const poleM=new THREE.MeshLambertMaterial({color:0x4a3010}),headM=new THREE.MeshLambertMaterial({color:0x302008});
+for (const [tx,,tz] of TBASES) {
+  const pole=new THREE.Mesh(new THREE.CylinderGeometry(.04,.05,1.8,6),poleM); pole.position.set(tx,.9,tz); pole.castShadow=true; scene.add(pole);
+  const head=new THREE.Mesh(new THREE.CylinderGeometry(.1,.07,.14,8),headM); head.position.set(tx,1.88,tz); scene.add(head);
+}
+const torchLights=TBASES.slice(0,4).map(([tx,,tz])=>{ const l=new THREE.PointLight(0xff7700,0,10); l.position.set(tx,2,tz); scene.add(l); return l; });
+const FP=45, FN=TBASES.length*FP;
+const fPos=new Float32Array(FN*3),fVel=new Float32Array(FN*3),fAge=new Float32Array(FN),fLif=new Float32Array(FN);
+function resetFire(i){ const t=Math.floor(i/FP),[bx,by,bz]=TBASES[t]; fPos[i*3]=bx+(Math.random()-.5)*.12; fPos[i*3+1]=by+Math.random()*.15; fPos[i*3+2]=bz+(Math.random()-.5)*.12; fVel[i*3]=(Math.random()-.5)*.12; fVel[i*3+1]=.22+Math.random()*.32; fVel[i*3+2]=(Math.random()-.5)*.12; fAge[i]=0; fLif[i]=.35+Math.random()*.6; }
+for (let i=0;i<FN;i++){ fLif[i]=.35+Math.random()*.6; resetFire(i); fAge[i]=Math.random()*fLif[i]; }
+const fireGeo=new THREE.BufferGeometry(), firePosAttr=new THREE.BufferAttribute(fPos,3);
+fireGeo.setAttribute('position',firePosAttr);
+const firePoints=new THREE.Points(fireGeo,fireMat); scene.add(firePoints);
+
+// =============================================
+// 雲朵
+// =============================================
+function makeCloud() {
+  const cv=document.createElement('canvas'); cv.width=512; cv.height=256; const cx=cv.getContext('2d');
+  const puffs=[{x:256,y:180,rx:150,ry:65},{x:145,y:200,rx:90,ry:50},{x:355,y:195,rx:105,ry:55},{x:195,y:160,rx:82,ry:46},{x:315,y:162,rx:98,ry:52}];
+  for (const p of puffs) {
+    const gd=cx.createRadialGradient(p.x,p.y,0,p.x,p.y,Math.max(p.rx,p.ry));
+    gd.addColorStop(0,'rgba(255,255,255,.93)'); gd.addColorStop(.55,'rgba(242,246,255,.65)'); gd.addColorStop(1,'rgba(220,228,255,0)');
+    cx.save(); cx.translate(p.x,p.y); cx.scale(p.rx/100,p.ry/100); cx.beginPath(); cx.arc(0,0,100,0,Math.PI*2); cx.restore(); cx.fillStyle=gd; cx.fill();
+  }
+  const mat=new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),transparent:true,depthWrite:false,opacity:.78});
+  const sp=new THREE.Sprite(mat); const r=110+Math.random()*90,a=Math.random()*Math.PI*2;
+  sp.position.set(Math.cos(a)*r,52+Math.random()*42,Math.sin(a)*r); sp.scale.set(85+Math.random()*65,38+Math.random()*22,1);
+  sp.userData={a,r,spd:(.002+Math.random()*.003)*(Math.random()<.5?1:-1)}; return sp;
+}
+const clouds=[]; for (let i=0;i<10;i++){ const c=makeCloud(); scene.add(c); clouds.push(c); }
+
+// =============================================
+// 極光（Aurora Borealis）
+// =============================================
+const auroraGeo=new THREE.CylinderGeometry(290,290,150,32,4,true);
+const auroraRing=new THREE.Mesh(auroraGeo,auroraMat);
+auroraRing.position.y=85; scene.add(auroraRing);
+
+// =============================================
+// 夏至光束
+// =============================================
+const heelP=new THREE.Vector3(2.3,2.5,25.5), altarP=new THREE.Vector3(.2,.25,-.3);
+const beamAxis=altarP.clone().sub(heelP).normalize();
+const beamLen=heelP.distanceTo(altarP);
+const beamGeo=new THREE.CylinderGeometry(.35,.35,beamLen,8,1,true);
+const solsticeBeam=new THREE.Mesh(beamGeo,beamMat);
+solsticeBeam.position.copy(heelP.clone().add(altarP).multiplyScalar(.5));
+solsticeBeam.setRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),beamAxis));
+scene.add(solsticeBeam);
+let solsticeNotified=false;
+
+// 光束光暈（大圓錐）
+const haloGeo=new THREE.ConeGeometry(1.2,beamLen*.6,8,1,true);
+const haloMat=new THREE.MeshBasicMaterial({color:0xffee40,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide});
+const beamHalo=new THREE.Mesh(haloGeo,haloMat);
+beamHalo.position.copy(solsticeBeam.position);
+beamHalo.setRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),beamAxis));
+scene.add(beamHalo);
+
+// =============================================
+// 雪粒子
+// =============================================
+const SN=2000, snowPos=new Float32Array(SN*3);
+for (let i=0;i<SN;i++){ snowPos[i*3]=(Math.random()-.5)*100; snowPos[i*3+1]=Math.random()*50; snowPos[i*3+2]=(Math.random()-.5)*100; }
+const snowGeo=new THREE.BufferGeometry(), snowAttr=new THREE.BufferAttribute(snowPos,3);
+snowGeo.setAttribute('position',snowAttr);
+const snowPoints=new THREE.Points(snowGeo,snowMat); scene.add(snowPoints);
+
+// =============================================
+// 星空 / 太陽 / 月亮
+// =============================================
+const N_STAR=3500, sPArr=new Float32Array(N_STAR*3);
+for (let i=0;i<N_STAR;i++){ const th=Math.random()*Math.PI*2,ph=Math.acos(2*Math.random()-1),r=360; sPArr[i*3]=r*Math.sin(ph)*Math.cos(th); sPArr[i*3+1]=Math.abs(r*Math.cos(ph)); sPArr[i*3+2]=r*Math.sin(ph)*Math.sin(th); }
+const starGeo=new THREE.BufferGeometry(); starGeo.setAttribute('position',new THREE.BufferAttribute(sPArr,3));
+const starMat=new THREE.PointsMaterial({color:0xffffff,size:.75,transparent:true,opacity:0,depthWrite:false});
+const stars=new THREE.Points(starGeo,starMat); scene.add(stars);
+const sunMesh=new THREE.Mesh(new THREE.SphereGeometry(7,16,8),new THREE.MeshBasicMaterial({color:0xffee66})); scene.add(sunMesh);
+const moonMesh=new THREE.Mesh(new THREE.SphereGeometry(3.5,12,8),new THREE.MeshBasicMaterial({color:0xd0d8ff})); scene.add(moonMesh);
+
+// =============================================
+// 石頭資訊
+// =============================================
+const INFO={
+  outer:    {id:0,rune:'᛭',title:'薩爾森立石',    text:'高約4.3公尺、重達25噸的砂岩石柱，西元前2500年從25公里外的馬爾伯里丘陵運來。外環原有30根，至今約17根仍直立——工程之浩大令人嘆為觀止。'},
+  lintel:   {id:1,rune:'ᚱ',title:'橫梁石',        text:'架在立石頂端的彎曲橫梁，使用榫卯技術固定，每塊重約7噸。古人以木架和坡道將它抬升至4公尺高——在沒有金屬工具的時代，這是驚人的壯舉。'},
+  trilithon:{id:2,rune:'ᚦ',title:'三石塔',        text:'五組三石塔排成馬蹄形，最高達7.3公尺、重達50噸。它們與夏至冬至的日出日落精確對應，顯示巨石陣不只是神廟，更是一座精密的天文台。'},
+  trilintel:{id:2,rune:'ᚦ',title:'三石塔橫梁',    text:'架在三石塔頂的橫梁標誌著神聖天際線。在特定節日，陽光穿過石門形成耀眼光束照亮祭壇石，這奇景每年只發生一次，吸引世界各地的人前來見證。'},
+  bluecircle:{id:3,rune:'ᚨ',title:'藍石圓環',     text:'這些玄武岩從250公里外的威爾斯普雷塞利山運來，每塊重4噸，是史上最遠距離的史前石材搬運之一。古人相信藍石具有神奇的治癒力量，病患遠道而來。'},
+  bluehorse:{id:3,rune:'ᚨ',title:'藍石馬蹄',      text:'19塊藍石圍成內圈馬蹄形，考古學家在此發現古代埋葬遺骸——來自英國各地甚至歐洲大陸的人。這裡可能是一處神聖的治療聖地與朝聖終點。'},
+  altar:    {id:4,rune:'ᛗ',title:'祭壇石',        text:'位於中央的砂岩石板長約4.9公尺。夏至日出時，太陽光線精確穿過踵石照射在此石上——每年只發生一次的奇觀。請將時間軸拉到 06:00 並使用自動時間觀看！'},
+  slaughter:{id:5,rune:'ᚷ',title:'屠宰石',        text:'倒臥在NE入口的大石，雖名為「屠宰石」但考古上並無屠殺證據。它可能是入口標誌石，數千年來因地基沉陷而傾倒。石面留有鐵鏽般的氧化鐵紋路。'},
+  heel:     {id:5,rune:'ᚹ',title:'踵石',          text:'這塊未經修整的粗獷巨石屹立在主圓圈之外。夏至清晨，站在圓圈中心可看到太陽從踵石頂端升起——古人藉此精準標記一年中最長的一天！'},
+  fallen:   {id:0,rune:'᛭',title:'倒落的立石',    text:'漫長歲月中，部分巨石因地震、土地沉陷或人為破壞而倒下。目前巨石陣超過40%的原始石頭已缺失或傾倒，留下令人惋惜的遺憾。'},
+};
+const RUNES=['᛭','ᚱ','ᚦ','ᚨ','ᛗ','ᚹ'];
+const found=new Set();
+function refreshScore(){ document.getElementById('score-num').textContent=`${found.size} / 6`; document.getElementById('rune-row').innerHTML=RUNES.map((r,i)=>found.has(i)?`<span class="rune-lit">${r}</span>`:'○').join(''); }
+function showInfo(type){
+  const d=INFO[type]; if(!d) return;
+  document.getElementById('info-title').textContent=d.title;
+  document.getElementById('info-rune').textContent=d.rune;
+  document.getElementById('info-text').textContent=d.text;
+  document.getElementById('info-panel').style.display='block';
+  if(!found.has(d.id)){ found.add(d.id); refreshScore(); const fl=document.getElementById('flash'); fl.style.opacity='1'; setTimeout(()=>fl.style.opacity='0',650); if(found.size===6) setTimeout(()=>document.getElementById('win-msg').style.display='block',1200); }
+}
+function closeInfo(){ document.getElementById('info-panel').style.display='none'; }
+refreshScore();
+
+// =============================================
+// 通知訊息
+// =============================================
+let notifTimer=null;
+function showNotif(text){
+  const el=document.getElementById('notif'); el.textContent=text; el.style.opacity='1';
+  clearTimeout(notifTimer); notifTimer=setTimeout(()=>el.style.opacity='0',4000);
+}
+
+// =============================================
+// 季節系統
+// =============================================
+let currentSeason='summer';
+const SEASONS={ spring:{gColor:0xc8f490,fog:0x7aaa66,name:'🌸 春'}, summer:{gColor:0xd8f0b8,fog:0x608ab0,name:'☀️ 夏'}, autumn:{gColor:0xe0c868,fog:0x9a8855,name:'🍂 秋'}, winter:{gColor:0xe0e8f0,fog:0x8090a8,name:'❄️ 冬'} };
+function setSeason(s){
+  currentSeason=s;
+  document.querySelectorAll('.sbtn').forEach(b=>b.classList.toggle('on',b.dataset.s===s));
+}
+
+// =============================================
+// 時間 / 天空更新
+// =============================================
+let timeOfDay=.72, autoTime=false;
+
+function nightFactor(){
+  const t=timeOfDay;
+  if(t<.18||t>.85) return 1; if(t<.24) return 1-(t-.18)/.06; if(t>.80) return (t-.80)/.05; return 0;
+}
+
+function updateSky(){
+  const t=timeOfDay;
+  let zt,mt,ht,fogC,ambC,sunI,starO;
+  if      (t<.13||t>.92){ zt=[2,3,18];mt=[3,5,22];ht=[5,6,28];fogC=0x030512;ambC=0x0a0c1e;sunI=.04;starO=1; }
+  else if (t<.22){ const f=(t-.13)/.09; zt=_lerp([2,3,18],[12,8,38],f);mt=_lerp([3,5,22],[55,12,42],f);ht=_lerp([5,6,28],[145,38,18],f);fogC=_lerpH(0x030512,0x551800,f);ambC=_lerpH(0x0a0c1e,0x352010,f);sunI=f*.9;starO=1-f*.85; }
+  else if (t<.28){ const f=(t-.22)/.06; zt=_lerp([12,8,38],[30,70,175],f);mt=_lerp([55,12,42],[220,115,40],f);ht=_lerp([145,38,18],[235,140,55],f);fogC=_lerpH(0x551800,0xcc6622,f);ambC=_lerpH(0x352010,0x807050,f);sunI=.9+f*.8;starO=(1-f)*.15; }
+  else if (t<.35){ const f=(t-.28)/.07; zt=_lerp([30,70,175],[38,95,205],f);mt=_lerp([220,115,40],[90,145,210],f);ht=_lerp([235,140,55],[140,180,215],f);fogC=_lerpH(0xcc6622,0x6688aa,f);ambC=_lerpH(0x807050,0x809090,f);sunI=1.7;starO=0; }
+  else if (t<.64){ zt=[38,95,205];mt=[70,135,215];ht=[145,185,220];fogC=0x608ab0;ambC=0x80909a;sunI=1.75;starO=0; }
+  else if (t<.72){ const f=(t-.64)/.08; zt=_lerp([38,95,205],[30,60,155],f);mt=_lerp([70,135,215],[165,90,38],f);ht=_lerp([145,185,220],[210,115,40],f);fogC=_lerpH(0x608ab0,0xcc7733,f);ambC=_lerpH(0x80909a,0x907060,f);sunI=1.75-f*.5;starO=0; }
+  else if (t<.82){ const f=(t-.72)/.10; zt=_lerp([30,60,155],[18,28,85],f);mt=_lerp([165,90,38],[120,45,18],f);ht=_lerp([210,115,40],[170,65,22],f);fogC=_lerpH(0xcc7733,0x882210,f);ambC=_lerpH(0x907060,0x703040,f);sunI=1.25-f*1.1;starO=f*.6; }
+  else             { const f=(t-.82)/.10; zt=_lerp([18,28,85],[2,3,18],f);mt=_lerp([120,45,18],[3,5,22],f);ht=_lerp([170,65,22],[5,6,28],f);fogC=_lerpH(0x882210,0x030512,f);ambC=_lerpH(0x703040,0x0a0c1e,f);sunI=.15-f*.1;starO=.6+f*.4; }
+
+  document.getElementById('sky').style.background=`linear-gradient(to bottom,${_rgb(zt)} 0%,${_rgb(mt)} 40%,${_rgb(ht)} 78%,${_rgb(ht)} 100%)`;
+  const sd=SEASONS[currentSeason];
+  scene.fog.color.setHex(currentSeason==='summer'?fogC:_lerpH(fogC,sd.fog,.4));
+  ambLight.color.setHex(ambC); ambLight.intensity=Math.max(.06,sunI*.38);
+  sunLight.intensity=Math.max(0,sunI); starMat.opacity=starO||0;
+  if(t>.62&&t<.85) sunMesh.material.color.setHex(0xff8800); else if(t>.2&&t<.3) sunMesh.material.color.setHex(0xff7700); else sunMesh.material.color.setHex(0xffee66);
+
+  // 太陽 / 月亮位置
+  const sa=(t-.25)*Math.PI*2, sy=Math.sin((t-.5)*Math.PI*1.65)*185;
+  const sx=Math.cos(sa)*225, sz=Math.sin(sa)*85;
+  sunLight.position.set(sx,sy,sz); sunMesh.position.set(sx,sy,sz); sunMesh.visible=sy>-12;
+  moonMesh.position.set(-sx*.6,Math.max(55,-sy+75),-sz*.5); moonMesh.visible=sy<25;
+
+  // 草地顏色（季節 + 時段）
+  let gc=sd.gColor;
+  if(t<.22||t>.90) gc=0x888888; else if(t>.65&&t<.85) gc=_lerpH(sd.gColor,0xd4c890,.5);
+  grassMat.color.setHex(gc);
+
+  // 極光
+  const nf=nightFactor();
+  auroraMat.opacity=nf*.6; auroraRing.visible=nf>.02;
+  if(nf>.02) auroraTex.offset.x+=.00006;
+
+  // 夏至光束（日出時約 0.24）
+  const sunErr=Math.abs(t-.245), align=Math.max(0,1-sunErr/.03);
+  beamMat.opacity=align*.5; haloMat.opacity=align*.2;
+  solsticeBeam.visible=beamHalo.visible=align>.01;
+  if(align>.5&&!solsticeNotified){ showNotif('☀️ 夏至日出！太陽光線穿過踵石，精確照射在祭壇石上！'); solsticeNotified=true; }
+  if(align<.08) solsticeNotified=false;
+}
+
+function updateTimeLabel(){
+  const h=Math.floor(timeOfDay*24),m=Math.floor((timeOfDay*24-h)*60);
+  const hm=`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+  const t=timeOfDay; let tag='';
+  if(t<.12||t>.92) tag='🌙 深夜'; else if(t<.22) tag='🌙 黎明'; else if(t<.29) tag='🌅 日出';
+  else if(t<.48) tag='☀️ 早晨'; else if(t<.58) tag='☀️ 正午'; else if(t<.68) tag='🌤 下午';
+  else if(t<.82) tag='🌅 日落'; else tag='🌙 夜晚';
+  document.getElementById('time-label').textContent=`${hm}　${tag}`;
+}
+document.getElementById('time-input').addEventListener('input',function(){ timeOfDay=this.value/100; updateTimeLabel(); });
+updateTimeLabel();
+
+// =============================================
+// 更新函式
+// =============================================
+function updateFire(dt){
+  const nf=nightFactor(); firePoints.visible=nf>.01; fireMat.opacity=Math.min(.95,nf*1.5);
+  if(!firePoints.visible){ torchLights.forEach(l=>l.intensity=0); return; }
+  for(let i=0;i<FN;i++){ fAge[i]+=dt; if(fAge[i]>=fLif[i]){resetFire(i);continue;} fPos[i*3]+=fVel[i*3]*dt; fPos[i*3+1]+=fVel[i*3+1]*dt; fPos[i*3+2]+=fVel[i*3+2]*dt; const dm=1-dt*3.5; fVel[i*3]*=dm; fVel[i*3+2]*=dm; }
+  firePosAttr.needsUpdate=true;
+  const now=Date.now(); torchLights.forEach((l,i)=>l.intensity=(1.4+Math.sin(now*.008+i*1.4)*.4+(Math.random()-.5)*.25)*nightFactor());
+}
+function updateClouds(dt){
+  const day=timeOfDay>.2&&timeOfDay<.88, sunset=timeOfDay>.65&&timeOfDay<.88;
+  clouds.forEach(c=>{ c.visible=day; if(!day)return; c.userData.a+=c.userData.spd*dt; const a=c.userData.a,r=c.userData.r; c.position.x=Math.cos(a)*r; c.position.z=Math.sin(a)*r; c.material.color.setHex(sunset?0xffbb88:0xffffff); c.material.opacity=sunset?.62:.78; });
+}
+function updateSnow(dt){
+  const isWinter=currentSeason==='winter'; snowPoints.visible=isWinter; snowMat.opacity=isWinter?.72:0;
+  if(!isWinter) return;
+  for(let i=0;i<SN;i++){ snowPos[i*3+1]-=dt*(0.7+Math.random()*.5); snowPos[i*3]+=(Math.random()-.5)*dt*.12; if(snowPos[i*3+1]<-.5){ snowPos[i*3]=(Math.random()-.5)*100; snowPos[i*3+1]=42+Math.random()*10; snowPos[i*3+2]=(Math.random()-.5)*100; } }
+  snowAttr.needsUpdate=true;
+}
+
+// =============================================
+// 視角模式
+// =============================================
+function setBadge(m){ if(m==='fp') enterFP(); else exitFP(); }
+function toggleAuto(){ autoTime=!autoTime; document.getElementById('b-auto').classList.toggle('on',autoTime); }
+function enterFP(){
+  fpMode=true; const sp=Math.sin(camPhi); fpPos.set(camDist*sp*Math.sin(camTheta),1.8,camDist*sp*Math.cos(camTheta)); fpYaw=camTheta+Math.PI; fpPitch=0;
+  renderer.domElement.requestPointerLock(); document.getElementById('fp-layer').style.display='block';
+  document.getElementById('b-fp').classList.add('on'); document.getElementById('b-orbit').classList.remove('on'); document.getElementById('ctrl-bar').style.display='none';
+}
+function exitFP(){
+  fpMode=false; if(document.pointerLockElement) document.exitPointerLock();
+  document.getElementById('fp-layer').style.display='none'; document.getElementById('b-orbit').classList.add('on'); document.getElementById('b-fp').classList.remove('on'); document.getElementById('ctrl-bar').style.display='';
+  setOrbitCam();
+}
+document.addEventListener('pointerlockchange',()=>{ if(!document.pointerLockElement&&fpMode) exitFP(); });
+document.addEventListener('mousemove',e=>{ if(!fpMode||!document.pointerLockElement) return; fpYaw-=e.movementX*.0022; fpPitch=Math.max(-1.1,Math.min(1.1,fpPitch-e.movementY*.0022)); });
+
+// =============================================
+// 鍵盤 / 滑鼠 / 觸控
+// =============================================
+const KEY={};
+window.addEventListener('keydown',e=>{
+  KEY[e.key]=true;
+  if(e.key==='r'||e.key==='R'){ camTheta=.18;camPhi=.45;camDist=46;setOrbitCam(); }
+  if(e.key==='f'||e.key==='F') fpMode?exitFP():enterFP();
+  if(e.key==='t'||e.key==='T') toggleAuto();
+  if(e.key==='Escape'&&fpMode) exitFP();
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','+','-'].includes(e.key)) e.preventDefault();
+});
+window.addEventListener('keyup',e=>{ KEY[e.key]=false; });
+
+let drag=false,downX=0,downY=0,lastX=0,lastY=0;
+renderer.domElement.addEventListener('mousedown',e=>{ drag=true;lastX=downX=e.clientX;lastY=downY=e.clientY; });
+window.addEventListener('mouseup',()=>{ drag=false; });
+window.addEventListener('mousemove',e=>{
+  if(fpMode) return;
+  if(drag){ camTheta-=(e.clientX-lastX)*.005; camPhi=Math.max(.05,Math.min(Math.PI/2-.04,camPhi+(e.clientY-lastY)*.005)); lastX=e.clientX;lastY=e.clientY; setOrbitCam(); }
+  else { mouse.x=(e.clientX/window.innerWidth)*2-1; mouse.y=-(e.clientY/window.innerHeight)*2+1; raycaster.setFromCamera(mouse,camera); renderer.domElement.style.cursor=raycaster.intersectObjects(clickables).length?'pointer':'grab'; }
+});
+window.addEventListener('wheel',e=>{ if(fpMode)return; camDist=Math.max(8,Math.min(180,camDist+e.deltaY*.05)); setOrbitCam(); },{passive:true});
+
+let tX=0,tY=0;
+renderer.domElement.addEventListener('touchstart',e=>{ tX=e.touches[0].clientX;tY=e.touches[0].clientY; },{passive:true});
+renderer.domElement.addEventListener('touchmove',e=>{ if(fpMode)return; camTheta-=(e.touches[0].clientX-tX)*.005; camPhi=Math.max(.05,Math.min(Math.PI/2-.04,camPhi+(e.touches[0].clientY-tY)*.005)); tX=e.touches[0].clientX;tY=e.touches[0].clientY; setOrbitCam(); },{passive:true});
+
+const raycaster=new THREE.Raycaster(),mouse=new THREE.Vector2();
+renderer.domElement.addEventListener('click',e=>{
+  if(fpMode) return; if(Math.abs(e.clientX-downX)>7||Math.abs(e.clientY-downY)>7) return;
+  mouse.x=(e.clientX/window.innerWidth)*2-1; mouse.y=-(e.clientY/window.innerHeight)*2+1;
+  raycaster.setFromCamera(mouse,camera); const hits=raycaster.intersectObjects(clickables);
+  if(hits.length) showInfo(hits[0].object.userData.type);
+});
+
+window.addEventListener('resize',()=>{ camera.aspect=window.innerWidth/window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth,window.innerHeight); });
+
+// =============================================
+// 動畫迴圈
+// =============================================
+let prev=0;
+function animate(ts){
+  requestAnimationFrame(animate);
+  const dt=Math.min((ts-prev)/1000,.05); prev=ts;
+
+  if(autoTime){ timeOfDay=(timeOfDay+dt/120)%1; document.getElementById('time-input').value=Math.round(timeOfDay*100); updateTimeLabel(); }
+
+  if(fpMode){
+    const spd=6, fwd=new THREE.Vector3(-Math.sin(fpYaw),0,-Math.cos(fpYaw)), rt=new THREE.Vector3(Math.cos(fpYaw),0,-Math.sin(fpYaw));
+    if(KEY['ArrowUp']  ||KEY['w']||KEY['W']) fpPos.addScaledVector(fwd,spd*dt);
+    if(KEY['ArrowDown']||KEY['s']||KEY['S']) fpPos.addScaledVector(fwd,-spd*dt);
+    if(KEY['ArrowLeft']||KEY['a']||KEY['A']) fpPos.addScaledVector(rt,-spd*dt);
+    if(KEY['ArrowRight']||KEY['d']||KEY['D'])fpPos.addScaledVector(rt,spd*dt);
+    fpPos.y=1.8; camera.position.copy(fpPos);
+    camera.lookAt(fpPos.x-Math.sin(fpYaw)*Math.cos(fpPitch),fpPos.y+Math.sin(fpPitch),fpPos.z-Math.cos(fpYaw)*Math.cos(fpPitch));
+  } else {
+    const RS=1.1*dt,ZS=20*dt;
+    if(KEY['ArrowLeft'] ||KEY['a']||KEY['A']){camTheta-=RS;setOrbitCam();}
+    if(KEY['ArrowRight']||KEY['d']||KEY['D']){camTheta+=RS;setOrbitCam();}
+    if(KEY['ArrowUp']   ||KEY['w']||KEY['W']){camPhi=Math.max(.05,camPhi-RS);setOrbitCam();}
+    if(KEY['ArrowDown'] ||KEY['s']||KEY['S']){camPhi=Math.min(Math.PI/2-.04,camPhi+RS);setOrbitCam();}
+    if(KEY['+'||'=']){} // avoid syntax issue below
+    if(KEY['+']||KEY['=']){camDist=Math.max(8,camDist-ZS);setOrbitCam();}
+    if(KEY['-']||KEY['_']){camDist=Math.min(180,camDist+ZS);setOrbitCam();}
+  }
+
+  stars.rotation.y+=.000038;
+  updateSky(); updateFire(dt); updateClouds(dt); updateSnow(dt);
+  renderer.render(scene,camera);
+}
+animate(0);
+</script>
+</body>
+</html>
